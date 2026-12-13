@@ -1,55 +1,44 @@
 """
-VC Chat Userbot  (Kurigram + PyTgCalls + Gemini FREE API)
+VC Chat Userbot  (Kurigram + PyTgCalls + custom AI API)
 
 Commands (apni hi ID se, kisi bhi group me):
-  .join   -> userbot VC join karta hai aur VC chat me AI se baat shuru
-  .leave  -> VC chhod deta hai
+  .join   -> VC join + VC chat me AI se baat
+  .leave  -> VC chhod do
 
 Install:
-  pip install -U kurigram py-tgcalls google-genai tgcrypto
+  pip install -U kurigram py-tgcalls aiohttp python-dotenv tgcrypto
 
-Env vars:
-  API_ID, API_HASH, SESSION_STRING, GEMINI_API_KEY
-  (optional) AI_MODEL  default: gemini-2.5-flash
-
-GEMINI_API_KEY free: https://aistudio.google.com/apikey
-SESSION_STRING banane ke liye: python gen_session.py
+.env file:
+  API_ID=1234567
+  API_HASH=abcdef...
+  SESSION_STRING=BQ...
 """
 
 import asyncio
 import os
 import random
-from collections import defaultdict, deque
 
-from google import genai
-from google.genai import types
-from pyrogram import Client, filters, raw
+import aiohttp
+from dotenv import load_dotenv
+
+load_dotenv()
+
+from pyrogram import Client, filters, raw, idle
 from pyrogram.handlers import RawUpdateHandler, MessageHandler
 from pytgcalls import PyTgCalls
-
-from dotenv import load_dotenv
-load_dotenv()
 
 API_ID = int(os.environ["API_ID"])
 API_HASH = os.environ["API_HASH"]
 SESSION_STRING = os.environ["SESSION_STRING"]
-AI_MODEL = os.getenv("AI_MODEL", "gemini-2.5-flash")
 
-SYSTEM_PROMPT = (
-    "You are a friendly person chatting in a Telegram voice chat's text overlay. "
-    "Reply in the same language as the user (Hinglish is fine). "
-    "Keep replies SHORT (1-2 sentences), casual, no markdown."
-)
+AI_API_URL = "https://aiapi-ov65.onrender.com/api.php"
 
 app = Client("vc_userbot", api_id=API_ID, api_hash=API_HASH,
              session_string=SESSION_STRING)
 calls = PyTgCalls(app)
-ai = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
 
 # call_id -> {"chat_id": int, "input_call": InputGroupCall}
 active = {}
-# call_id -> recent chat history
-history = defaultdict(lambda: deque(maxlen=12))
 ME = None
 
 
@@ -60,7 +49,7 @@ async def get_input_call(chat_id):
         full = await app.invoke(raw.functions.channels.GetFullChannel(channel=peer))
     else:
         full = await app.invoke(raw.functions.messages.GetFullChat(chat_id=peer.chat_id))
-    return full.full_chat.call  # InputGroupCall or None
+    return full.full_chat.call  # InputGroupCall ya None
 
 
 async def send_vc_message(input_call, text):
@@ -73,37 +62,23 @@ async def send_vc_message(input_call, text):
     )
 
 
-async def ask_ai(call_id, user_name, text):
-    hist = history[call_id]
-    hist.append({"role": "user", "parts": [{"text": f"{user_name}: {text}"}]})
-
-    async def _gen(thinking_off):
-        cfg = dict(system_instruction=SYSTEM_PROMPT, max_output_tokens=300)
-        if thinking_off:
-            cfg["thinking_config"] = types.ThinkingConfig(thinking_budget=0)
-        return await ai.aio.models.generate_content(
-            model=AI_MODEL,
-            contents=list(hist),
-            config=types.GenerateContentConfig(**cfg),
-        )
-
+async def ask_ai(text):
     try:
-        resp = await _gen(True)
-    except Exception:
-        resp = await _gen(False)  # model thinking_config support na kare to
-
-    reply = (resp.text or "").strip()
-    if reply:
-        hist.append({"role": "model", "parts": [{"text": reply}]})
-    return reply
+        timeout = aiohttp.ClientTimeout(total=60)  # render free server late uthta hai
+        async with aiohttp.ClientSession(timeout=timeout) as s:
+            async with s.get(AI_API_URL, params={"message": text}) as r:
+                data = await r.json(content_type=None)
+        return (data.get("response") or "").strip()
+    except Exception as e:
+        print("AI API error:", e)
+        return ""
 
 
 # ---------------------------------------------------------------- commands
 async def join_cmd(client, message):
     chat_id = message.chat.id
     try:
-        # stream ke bina = sirf VC join (listener), audio nahi chalega
-        await calls.play(chat_id)
+        await calls.play(chat_id)  # bina stream ke = sirf VC join
         input_call = await get_input_call(chat_id)
         if input_call is None:
             return await message.edit("VC active nahi hai, pehle VC start karo.")
@@ -122,7 +97,6 @@ async def leave_cmd(client, message):
         pass
     for cid in [k for k, v in active.items() if v["chat_id"] == chat_id]:
         active.pop(cid, None)
-        history.pop(cid, None)
     await message.edit("Left VC.")
 
 
@@ -131,13 +105,11 @@ async def raw_handler(client, update, users, chats):
     if not isinstance(update, raw.types.UpdateGroupCallMessage):
         return
 
-    call_id = update.call.id
-    info = active.get(call_id)
+    info = active.get(update.call.id)
     if not info:
-        return  # humne ye call join nahi kiya
+        return  # ye call humne join nahi kiya
 
     msg = update.message
-    # layer ke hisab se fields thode alag ho sakte hain, isliye defensive
     from_peer = getattr(msg, "from_id", None)
     tw = getattr(msg, "message", None)
     text = getattr(tw, "text", None) if tw is not None else None
@@ -148,15 +120,13 @@ async def raw_handler(client, update, users, chats):
     if sender_id is None or sender_id == ME.id:
         return  # apne hi message ka reply nahi
 
-    user = users.get(sender_id)
-    name = getattr(user, "first_name", None) or "User"
-
+    reply = await ask_ai(text)
+    if not reply:
+        return
     try:
-        reply = await ask_ai(call_id, name, text)
-        if reply:
-            await send_vc_message(info["input_call"], reply)
+        await send_vc_message(info["input_call"], reply)
     except Exception as e:
-        print("AI/send error:", e)
+        print("Send error:", e)
 
 
 # ---------------------------------------------------------------- main
@@ -173,7 +143,6 @@ async def main():
     ME = await app.get_me()
     print(f"Userbot running as {ME.first_name}")
 
-    from pyrogram import idle
     await idle()
     await app.stop()
 
