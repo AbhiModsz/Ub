@@ -27,6 +27,9 @@ from pyrogram import Client, filters, raw
 from pyrogram.handlers import RawUpdateHandler, MessageHandler
 from pytgcalls import PyTgCalls
 
+from dotenv import load_dotenv
+load_dotenv()
+
 API_ID = int(os.environ["API_ID"])
 API_HASH = os.environ["API_HASH"]
 SESSION_STRING = os.environ["SESSION_STRING"]
