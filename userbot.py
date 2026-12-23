@@ -5,7 +5,7 @@ import cv2
 import httpx
 import numpy as np
 from dotenv import load_dotenv
-from pyrogram import Client, filters, idle
+from pyrogram import Client, filters
 from pyrogram.enums import ChatAction
 
 load_dotenv()
@@ -162,10 +162,5 @@ async def auto_reply(_, msg):
         print("Error:", type(e).__name__, e)
 
 
-async def main():
-    async with app:
-        print("Userbot chalu hai ✅")
-        await idle()
-
-
-app.run(main())
+print("Userbot start ho raha hai...")
+app.run()
