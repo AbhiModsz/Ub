@@ -14,7 +14,8 @@ URL = "http://localhost:11434/api/chat"
 DB_FILE = Path("library.json")
 
 db = json.loads(DB_FILE.read_text("utf-8")) if DB_FILE.exists() else {"items": {}, "chats": []}
-app = Client("userbot", api_id=int(os.environ["API_ID"]), api_hash=os.environ["API_HASH"])
+app = Client("userbot", api_id=int(os.environ["API_ID"]), api_hash=os.environ["API_HASH"],
+             session_string=os.getenv("SESSION_STRING") or None)
 ai_lock = asyncio.Lock()
 last_reply = {}
 
