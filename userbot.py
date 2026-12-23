@@ -4,6 +4,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 from pyrogram import Client, filters, raw
 from pyrogram.enums import ChatAction
+from pyrogram.errors import RPCError
 from pyrogram.file_id import FileId
 
 load_dotenv()
@@ -48,13 +49,26 @@ async def pack_stickers(name, refresh=False):
     return cache[name]
 
 
-async def send_sticker_doc(chat, doc):
-    await app.invoke(raw.functions.messages.SendMedia(
+async def send_sticker_doc(chat, doc, reply_id=None):
+    """Sticker ko reply me bhejo; message na mile to simple bhejo."""
+    args = dict(
         peer=await app.resolve_peer(chat),
         media=raw.types.InputMediaDocument(id=raw.types.InputDocument(
             id=doc.id, access_hash=doc.access_hash,
             file_reference=doc.file_reference)),
-        message="", random_id=app.rnd_id()))
+        message="")
+    if reply_id:
+        try:
+            return await app.invoke(raw.functions.messages.SendMedia(
+                reply_to=raw.types.InputReplyToMessage(reply_to_msg_id=reply_id),
+                random_id=app.rnd_id(), **args))
+        except RPCError as e:
+            error = f"{e.ID} {e}"
+            if not any(x in error for x in ("REPLY", "MSG_ID", "MESSAGE_ID")):
+                raise
+            print("↩️ Message nahi mila, simple send", flush=True)
+    return await app.invoke(raw.functions.messages.SendMedia(
+        random_id=app.rnd_id(), **args))
 
 
 async def add_pack(name):
@@ -141,10 +155,10 @@ async def auto_reply(_, msg):
         if chat not in db["chats"]:  # beech me .off kiya ho
             return
         try:
-            await send_sticker_doc(chat, doc)
+            await send_sticker_doc(chat, doc, msg.id)
         except Exception:  # purana file reference: pack dobara lao
             fresh = await pack_stickers(name, refresh=True)
-            await send_sticker_doc(chat, next(d for _, d in fresh if d.id == doc.id))
+            await send_sticker_doc(chat, next(d for _, d in fresh if d.id == doc.id), msg.id)
         print("✅ Reply bhej diya", flush=True)
     except Exception as e:
         print("❌ Error:", repr(e), flush=True)
@@ -173,6 +187,6 @@ async def log_command(_, msg):
         await msg.reply(f"pong ✅ packs: {len(db['safe'])}, ON chats: {len(db['chats'])}")
 
 
-print(f"Version 2 | owner: {OWNER_ID}", flush=True)
+print(f"Version 3 | owner: {OWNER_ID}", flush=True)
 print(f"Userbot chalu | packs: {len(db['safe'])} | ON chats: {len(db['chats'])}", flush=True)
 app.run()
