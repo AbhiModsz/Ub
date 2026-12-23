@@ -119,16 +119,21 @@ async def toggle(_, msg):
                 & (filters.sticker | filters.animation))
 async def auto_reply(_, msg):
     chat = msg.chat.id
-    if chat not in db["chats"] or not db["items"]:
-        return
+    print(f"📩 Sticker/GIF aaya, chat {chat}", flush=True)
+    if chat not in db["chats"]:
+        return print("⛔ Is chat me .on nahi hai", flush=True)
+    if not db["items"]:
+        return print("⛔ Library khaali hai, Saved Messages me stickers bhejo", flush=True)
     if time.time() - last_reply.get(chat, 0) < 15:
-        return
+        return print("⏳ 15 second gap, skip", flush=True)
     last_reply[chat] = time.time()
     try:
         part = await media_part(msg)
         if not part:
-            return
+            return print("⛔ Sticker padh nahi paya", flush=True)
+        print("🧠 AI sticker padh raha hai...", flush=True)
         got = await analyze(part)
+        print("AI:", got, flush=True)
 
         # Step 1: library se 3 best candidates
         catalog = [{"id": k, "text": v.get("text"), "emotion": v.get("emotion"),
@@ -152,15 +157,17 @@ async def auto_reply(_, msg):
             check = await ask_ai([part, reply_part, {"text":
                 f"Pehli {n} image(s) dost ka sticker hain, baaki mera reply. "
                 'Kya reply fit aur respectful hai? JSON: {"ok": true}'}])
+            print("🔍 Check:", check, flush=True)
             if check.get("ok") is True:
                 await app.send_chat_action(chat, ChatAction.CHOOSE_STICKER)
                 await asyncio.sleep(2)
                 media = saved.sticker or saved.animation
                 await app.send_cached_media(chat, media.file_id)
-                return
+                return print("✅ Reply bhej diya", flush=True)
+        print("🤷 Koi sticker fit nahi hua", flush=True)
     except Exception as e:
         print("Error:", type(e).__name__, e)
 
 
-print("Userbot start ho raha hai...")
+print(f"Userbot chalu | library: {len(db['items'])} | ON chats: {len(db['chats'])}", flush=True)
 app.run()
