@@ -2,7 +2,8 @@ import json, os, random, time
 from pathlib import Path
 
 from dotenv import load_dotenv
-from pyrogram import Client, filters
+from pyrogram import Client, filters, raw
+from pyrogram.file_id import FileId
 
 load_dotenv()
 DB_FILE = Path("packs.json")
@@ -31,9 +32,26 @@ def save():
 
 
 async def pack_stickers(name, refresh=False):
+    """Poora pack Telegram raw API se lao: [(emoji, document), ...]"""
     if refresh or name not in cache:
-        cache[name] = await app.get_stickers(name)
+        result = await app.invoke(raw.functions.messages.GetStickerSet(
+            stickerset=raw.types.InputStickerSetShortName(short_name=name), hash=0))
+        items = []
+        for doc in result.documents:
+            emoji = next((a.alt for a in doc.attributes
+                          if isinstance(a, raw.types.DocumentAttributeSticker)), "")
+            items.append((emoji, doc))
+        cache[name] = items
     return cache[name]
+
+
+async def send_sticker_doc(chat, doc):
+    await app.invoke(raw.functions.messages.SendMedia(
+        peer=await app.resolve_peer(chat),
+        media=raw.types.InputMediaDocument(id=raw.types.InputDocument(
+            id=doc.id, access_hash=doc.access_hash,
+            file_reference=doc.file_reference)),
+        message="", random_id=app.rnd_id()))
 
 
 async def add_pack(name):
@@ -54,17 +72,17 @@ async def choose(sticker):
             wanted = reply
             break
     own = sticker.set_name if sticker else None
-    skip = sticker.file_unique_id if sticker else None
+    skip = FileId.decode(sticker.file_id).media_id if sticker else None
 
     pool = []
     for name in db["packs"]:
         try:
-            pool += [(name, s) for s in await pack_stickers(name)
-                     if s.file_unique_id != skip]
+            pool += [(name, emo, doc) for emo, doc in await pack_stickers(name)
+                     if doc.id != skip]
         except Exception as e:
             print(f"⚠️ Pack {name}: {e!r}", flush=True)
 
-    match = [x for x in pool if x[1].emoji and x[1].emoji[0] in wanted]
+    match = [x for x in pool if x[1] and x[1][0] in wanted]
     same = [x for x in pool if x[0] == own]
     options = match or same or pool
     return random.choice(options) if options else None
@@ -112,13 +130,12 @@ async def auto_reply(_, msg):
         picked = await choose(msg.sticker)
         if not picked:
             return print("⛔ Koi pack saved nahi, pack wala sticker bhejo", flush=True)
-        name, sticker = picked
+        name, _, doc = picked
         try:
-            await app.send_cached_media(chat, sticker.file_id)
+            await send_sticker_doc(chat, doc)
         except Exception:  # purana file reference: pack dobara lao
             fresh = await pack_stickers(name, refresh=True)
-            sticker = next(s for s in fresh if s.file_unique_id == sticker.file_unique_id)
-            await app.send_cached_media(chat, sticker.file_id)
+            await send_sticker_doc(chat, next(d for _, d in fresh if d.id == doc.id))
         print("✅ Reply bhej diya", flush=True)
     except Exception as e:
         print("❌ Error:", repr(e), flush=True)
