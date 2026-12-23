@@ -164,5 +164,15 @@ async def delpack_command(_, msg):
     await msg.reply("🗑 Pack hata diya")
 
 
+# Har "." wale message ka log (group=-1: baaki handlers bhi chalte rahenge)
+@app.on_message(filters.text & filters.regex(r"^\."), group=-1)
+async def log_command(_, msg):
+    uid = msg.from_user.id if msg.from_user else None
+    print(f"⌨️ Command {msg.text!r} from {uid} (owner: {uid == OWNER_ID})", flush=True)
+    if uid == OWNER_ID and msg.text.strip().lower() == ".ping":
+        await msg.reply(f"pong ✅ packs: {len(db['safe'])}, ON chats: {len(db['chats'])}")
+
+
+print(f"Version 2 | owner: {OWNER_ID}", flush=True)
 print(f"Userbot chalu | packs: {len(db['safe'])} | ON chats: {len(db['chats'])}", flush=True)
 app.run()
