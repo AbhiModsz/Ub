@@ -1,4 +1,6 @@
-kurigram 
-py-tgcalls 
-google-genai 
-tgcrypto
+kurigram==2.2.28
+TgCrypto
+httpx
+python-dotenv
+opencv-python-headless
+numpy
